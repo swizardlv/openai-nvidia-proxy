@@ -1,10 +1,10 @@
-# claude-nvidia-proxy (Go)
+# openai-nvidia-proxy (Go)
 
-Go https://build.nvidia.com/explore/discover, register an account, and generate an API key. 
+Go https://build.nvidia.com/explore/discover, register an account, and generate an API key.
 NVIDIA provides several models, like moonshotai/kimi-k2.5、z-ai/glm4.7、z-ai/glm5 and minimaxai/minimax-m2.1
 Then, configure the config.json file and run the program, ensuring it listens on port 3001.
 
-Expose `POST /v1/messages` (Anthropic/Claude style), convert to OpenAI Chat Completions, and proxy to NVIDIA (configured via `config.json`).
+Proxy OpenAI Chat Completions API requests to NVIDIA (configured via `config.json`).
 
 ## Config
 
@@ -32,7 +32,7 @@ Do not commit your real keys.
 
 ## Env (optional overrides)
 
-- `CONFIG_PATH` default `config.json` (relative to `go/`)
+- `CONFIG_PATH` default `config.json` (relative to project root)
 - `PROVIDER_API_KEY` optional: overrides `nvidia_key` from config (single key)
 - `PROVIDER_API_KEYS` optional: comma-separated multiple keys for rotation
 - `KEY_ROTATION` optional: key rotation strategy (`round_robin`, `random`, `least_used`)
@@ -49,83 +49,103 @@ Do not commit your real keys.
 go run .
 ```
 
-## CLAUDE CODE
+## Usage with OpenAI Clients
 
-use zai/glm5 model
+### OpenAI Python SDK
+
+```python
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://localhost:3001/v1",
+    api_key="your-api-key-here"  # Can be any string if SERVER_API_KEY is not set
+)
+
+response = client.chat.completions.create(
+    model="z-ai/glm5",
+    messages=[{"role": "user", "content": "Hello!"}],
+    max_tokens=256
+)
+
+print(response.choices[0].message.content)
+```
+
+### OpenAI Node.js SDK
+
+```javascript
+import OpenAI from 'openai';
+
+const client = new OpenAI({
+  baseURL: 'http://localhost:3001/v1',
+  apiKey: 'your-api-key-here', // Can be any string if SERVER_API_KEY is not set
+});
+
+const response = await client.chat.completions.create({
+  model: 'z-ai/glm5',
+  messages: [{ role: 'user', content: 'Hello!' }],
+  max_tokens: 256,
+});
+
+console.log(response.choices[0].message.content);
+```
+
+### cURL
+
+**Non-stream:**
 ```bash
-export ANTHROPIC_BASE_URL=http://localhost:3001
-export ANTHROPIC_AUTH_TOKEN=nvapi-api-key
-export ANTHROPIC_DEFAULT_HAIKU_MODEL=z-ai/glm5
-export ANTHROPIC_DEFAULT_SONNET_MODEL=z-ai/glm5
-export ANTHROPIC_DEFAULT_OPUS_MODEL=z-ai/glm5
-
-claude
+curl -sS http://127.0.0.1:3001/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "z-ai/glm4.7",
+    "max_tokens": 256,
+    "messages": [{"role": "user", "content": "hello"}]
+  }'
 ```
 
-use moonshotai/kimi-k2.5 model
-```
-export ANTHROPIC_BASE_URL=http://localhost:3001
-export ANTHROPIC_AUTH_TOKEN=nvapi-api-key
-export ANTHROPIC_DEFAULT_HAIKU_MODEL=moonshotai/kimi-k2.5
-export ANTHROPIC_DEFAULT_SONNET_MODEL=moonshotai/kimi-k2.5
-export ANTHROPIC_DEFAULT_OPUS_MODEL=moonshotai/kimi-k2.5
-```
-
-use zai/glm4.7 model
+**Stream:**
 ```bash
-export ANTHROPIC_BASE_URL=http://localhost:3001
-export ANTHROPIC_AUTH_TOKEN=nvapi-api-key
-export ANTHROPIC_DEFAULT_HAIKU_MODEL=z-ai/glm4.7
-export ANTHROPIC_DEFAULT_SONNET_MODEL=z-ai/glm4.7
-export ANTHROPIC_DEFAULT_OPUS_MODEL=z-ai/glm4.7
-
-claude
+curl -N http://127.0.0.1:3001/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "z-ai/glm4.7",
+    "max_tokens": 256,
+    "stream": true,
+    "messages": [{"role": "user", "content": "hello"}]
+  }'
 ```
 
-use zai/glm4.7 model
-```bash
-export ANTHROPIC_BASE_URL=http://localhost:3001
-export ANTHROPIC_AUTH_TOKEN=nvapi-api-key
-export ANTHROPIC_DEFAULT_HAIKU_MODEL=minimaxai/minimax-m2.1
-export ANTHROPIC_DEFAULT_SONNET_MODEL=minimaxai/minimax-m2.1
-export ANTHROPIC_DEFAULT_OPUS_MODEL=minimaxai/minimax-m2.1
+## Available Models
 
-claude
-```
+- `z-ai/glm4.7` - General purpose model
+- `z-ai/glm5` - Latest Z-AI model
+- `moonshotai/kimi-k2.5` - Moonshot AI model
+- `minimaxai/minimax-m2.1` - MiniMax AI model
 
 ## API
 
-### POST /v1/messages
+### POST /v1/chat/completions
 
-- Inbound auth:
+OpenAI-compatible Chat Completions API endpoint.
+
+- **Inbound auth:**
   - If `SERVER_API_KEY` is set, you must send `Authorization: Bearer <SERVER_API_KEY>` (or `x-api-key: <SERVER_API_KEY>`).
-- Upstream auth:
+- **Upstream auth:**
   - Always sends `Authorization: Bearer <nvidia_key>` to NVIDIA.
 
-Example (non-stream):
-
-```bash
-curl -sS http://127.0.0.1:3001/v1/messages \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model":"z-ai/glm4.7",
-    "max_tokens":256,
-    "messages":[{"role":"user","content":"hello"}]
-  }'
+**Request body:**
+```json
+{
+  "model": "z-ai/glm5",
+  "messages": [{"role": "user", "content": "Hello!"}],
+  "max_tokens": 256,
+  "temperature": 0.7,
+  "stream": false
+}
 ```
 
-Example (stream):
+### GET /v1/models
 
-```bash
-curl -N http://127.0.0.1:3001/v1/messages \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model":"z-ai/glm4.7",
-    "max_tokens":256,
-    "stream":true,
-    "messages":[{"role":"user","content":"hello"}]
-  }'
-```
+Returns a list of available models for compatibility with OpenAI clients.
 
 ## Build
 
@@ -136,58 +156,29 @@ export GOCACHE=/tmp/go-build-cache
 export GOMODCACHE=/tmp/gomodcache
 ```
 
-Linux (amd64):
-
+**Linux (amd64):**
 ```bash
 mkdir -p dist
-GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/claude-nvidia-proxy_linux_amd64 .
+GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/openai-nvidia-proxy_linux_amd64 .
 ```
 
-Windows (amd64):
-
+**Windows (amd64):**
 ```bash
 mkdir -p dist
-GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/claude-nvidia-proxy_windows_amd64.exe .
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/openai-nvidia-proxy_windows_amd64.exe .
 ```
 
-## API
-
-### POST /v1/messages
-
-- Inbound auth:
-  - If `SERVER_API_KEY` is set, you must send `Authorization: Bearer <SERVER_API_KEY>` (or `x-api-key: <SERVER_API_KEY>`).
-- Upstream auth:
-  - Always sends `Authorization: Bearer <nvidia_key>` to NVIDIA.
-
-Example (non-stream):
-
+**macOS (amd64):**
 ```bash
-curl -sS http://127.0.0.1:3001/v1/messages \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model":"z-ai/glm4.7",
-    "max_tokens":256,
-    "messages":[{"role":"user","content":"hello"}]
-  }'
+mkdir -p dist
+GOOS=darwin GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o dist/openai-nvidia-proxy_darwin_amd64 .
 ```
 
-Example (stream):
-
+**macOS (arm64):**
 ```bash
-curl -N http://127.0.0.1:3001/v1/messages \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model":"z-ai/glm4.7",
-    "max_tokens":256,
-    "stream":true,
-    "messages":[{"role":"user","content":"hello"}]
-  }'
+mkdir -p dist
+GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o dist/openai-nvidia-proxy_darwin_arm64 .
 ```
-
-## Notes / Limitations
-
-- Streaming conversion supports `delta.content` text and `delta.tool_calls` tool-use blocks; other Anthropic blocks are not fully implemented.
-- Logs show forwarded request bodies; keep `LOG_BODY_MAX_CHARS` small and avoid secrets in prompts.
 
 ## Rate Limiting & Key Rotation
 
